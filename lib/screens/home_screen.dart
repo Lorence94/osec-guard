@@ -4,10 +4,15 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../services/auth_service.dart';
 import '../services/api_service.dart';
+import '../services/offline_store.dart';
+import '../services/geofence_service.dart';
 import 'login_screen.dart';
-import 'checkpoint_screen.dart';
 import 'incident_screen.dart';
 import 'patrol_log_screen.dart';
+import 'patrol_route_screen.dart';
+import 'comms_screen.dart';
+import 'post_orders_screen.dart';
+import 'panic_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -22,6 +27,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String _role = '';
   String _clock = '';
   Timer? _timer;
+  int _pendingSync = 0;
+  late final GeofenceService _geofenceService;
+  StreamSubscription<GeofenceAlert>? _geofenceSub;
 
   static const _bg = Color(0xFF0A0A0F);
   static const _panel = Color(0xFF0D0D18);
@@ -37,6 +45,67 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadSession();
     _updateClock();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateClock());
+    _geofenceService = GeofenceService();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncOnStartup();
+      _startGeofence();
+    });
+  }
+
+  Future<void> _syncOnStartup() async {
+    final count = await OfflineStore().getPendingCount();
+    if (count > 0) {
+      final result = await OfflineStore().syncPending();
+      final synced = result['synced'] as int? ?? 0;
+      if (synced > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Synced $synced offline item${synced == 1 ? '' : 's'}',
+              style: GoogleFonts.dmSans()),
+          backgroundColor: const Color(0xFF14532D),
+          duration: const Duration(seconds: 3),
+        ));
+      }
+    }
+    final remaining = await OfflineStore().getPendingCount();
+    if (mounted) setState(() => _pendingSync = remaining);
+  }
+
+  Future<void> _startGeofence() async {
+    await _geofenceService.start();
+    _geofenceSub = _geofenceService.alerts.listen((alert) {
+      if (!mounted) return;
+      final isViolation = alert.eventType == 'violation';
+      showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          backgroundColor: const Color(0xFF0D0D18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: isViolation ? const Color(0xFFDC2626) : const Color(0xFFF59E0B)),
+          ),
+          title: Row(children: [
+            Icon(isViolation ? Icons.warning_rounded : Icons.logout,
+                color: isViolation ? const Color(0xFFDC2626) : const Color(0xFFF59E0B), size: 20),
+            const SizedBox(width: 8),
+            Text(isViolation ? 'Zone Violation' : 'Zone Exit',
+                style: GoogleFonts.dmSans(color: const Color(0xFFC0C0D8), fontWeight: FontWeight.w700)),
+          ]),
+          content: Text(
+            isViolation
+                ? 'You have entered a restricted zone: ${alert.name}'
+                : 'You have exited a permitted zone: ${alert.name}',
+            style: GoogleFonts.dmSans(color: const Color(0xFF5A5A7A), fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('OK', style: GoogleFonts.dmSans(
+                  color: isViolation ? const Color(0xFFDC2626) : const Color(0xFFF59E0B))),
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   void _updateClock() {
@@ -44,16 +113,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadSession() async {
-    final s = await AuthService.getSession();
+    final s = await AuthService().getSession();
     setState(() {
-      _userName = s['userName'] ?? 'Officer';
-      _clientName = s['clientName'] ?? 'oSEC Control';
-      _role = s['role'] ?? '';
+      _userName = s?['name'] ?? 'Officer';
+      _clientName = s?['client'] ?? 'oSEC Control';
+      _role = s?['role'] ?? '';
     });
   }
 
   Future<void> _logout() async {
-    await ApiService.logout();
+    await ApiService().logout();
     if (!mounted) return;
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
   }
@@ -61,6 +130,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _geofenceSub?.cancel();
+    _geofenceService.stop();
     super.dispose();
   }
 
@@ -80,10 +151,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     _buildActionGrid(),
                     const SizedBox(height: 20),
                     _buildStatusBar(),
+                    const SizedBox(height: 16),
                   ],
                 ),
               ),
             ),
+            _buildPanicButton(),
           ],
         ),
       ),
@@ -129,6 +202,27 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(width: 12),
+          if (_pendingSync > 0)
+            GestureDetector(
+              onTap: _syncOnStartup,
+              child: Container(
+                margin: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1A1200),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF3A2800)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.sync, color: Color(0xFFF59E0B), size: 12),
+                    const SizedBox(width: 4),
+                    Text('$_pendingSync', style: GoogleFonts.dmSans(color: const Color(0xFFF59E0B), fontSize: 10, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+            ),
           Text(_clock, style: GoogleFonts.dmSans(color: _muted, fontSize: 11)),
           const SizedBox(width: 12),
           GestureDetector(
@@ -173,11 +267,11 @@ class _HomeScreenState extends State<HomeScreen> {
           childAspectRatio: 1.3,
           children: [
             _actionCard(
-              icon: Icons.location_on_outlined,
-              label: 'LOG\nCHECKPOINT',
-              color: _red,
-              bgColor: const Color(0xFF1A0808),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckpointScreen(officerName: _userName))),
+              icon: Icons.nfc,
+              label: 'NFC\nPATROL',
+              color: const Color(0xFFA78BFA),
+              bgColor: const Color(0xFF100A1A),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PatrolRouteScreen(officerName: _userName))),
             ),
             _actionCard(
               icon: Icons.warning_amber_outlined,
@@ -194,11 +288,18 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PatrolLogScreen())),
             ),
             _actionCard(
+              icon: Icons.chat_bubble_outline,
+              label: 'COMMS',
+              color: const Color(0xFF14B8A6),
+              bgColor: const Color(0xFF041412),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommsScreen())),
+            ),
+            _actionCard(
               icon: Icons.article_outlined,
-              label: 'SHIFT\nBRIEFING',
-              color: const Color(0xFFA78BFA),
-              bgColor: const Color(0xFF100A1A),
-              onTap: () => _showBriefingPlaceholder(),
+              label: 'POST\nORDERS',
+              color: const Color(0xFF14B8A6),
+              bgColor: const Color(0xFF041412),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PostOrdersScreen())),
             ),
           ],
         ),
@@ -262,6 +363,27 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           Text(DateFormat('d MMM yyyy').format(DateTime.now()), style: GoogleFonts.dmSans(color: _muted, fontSize: 11)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPanicButton() {
+    return GestureDetector(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PanicScreen())),
+      child: Container(
+        width: double.infinity,
+        height: 60,
+        color: const Color(0xFF1A0000),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFDC2626), shape: BoxShape.circle)),
+            const SizedBox(width: 10),
+            const Icon(Icons.warning_rounded, color: Color(0xFFDC2626), size: 20),
+            const SizedBox(width: 8),
+            Text('PANIC', style: GoogleFonts.dmSans(color: const Color(0xFFDC2626), fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 3)),
+          ],
+        ),
       ),
     );
   }

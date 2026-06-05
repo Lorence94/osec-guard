@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/api_service.dart';
-import '../services/auth_service.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -31,20 +30,12 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     setState(() { _loading = true; _error = ''; });
     try {
-      final result = await ApiService.login(_emailCtrl.text.trim(), _passCtrl.text);
-      if (result['success'] == true) {
-        final data = result['data'] as Map<String, dynamic>;
-        final user = data['user'] as Map<String, dynamic>;
-        await AuthService.saveSession(
-          cookie: result['cookie'] as String,
-          userName: user['name'] as String? ?? '',
-          role: user['role'] as String? ?? '',
-          clientName: user['client'] as String? ?? '',
-        );
+      final result = await ApiService().login(_emailCtrl.text.trim(), _passCtrl.text);
+      if (result != null && result['success'] == true) {
         if (!mounted) return;
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
       } else {
-        setState(() => _error = result['error'] as String? ?? 'Login failed');
+        setState(() => _error = 'Invalid credentials');
       }
     } catch (e) {
       setState(() => _error = 'Connection error. Check your network.');

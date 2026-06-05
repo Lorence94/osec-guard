@@ -1,43 +1,41 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
-  static const _keySession = 'osec_session';
-  static const _keyUserName = 'osec_user_name';
-  static const _keyRole = 'osec_role';
-  static const _keyClientName = 'osec_client_name';
-  static const _keyCookie = 'osec_cookie';
+  static const _tokenKey = 'osec_token';
+  static const _nameKey = 'osec_name';
+  static const _roleKey = 'osec_role';
+  static const _clientKey = 'osec_client';
 
-  static Future<void> saveSession({
-    required String cookie,
-    required String userName,
-    required String role,
-    required String clientName,
-  }) async {
+  Future<void> saveSession(String token, String name, String role, String client) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keySession, true);
-    await prefs.setString(_keyCookie, cookie);
-    await prefs.setString(_keyUserName, userName);
-    await prefs.setString(_keyRole, role);
-    await prefs.setString(_keyClientName, clientName);
+    await prefs.setString(_tokenKey, token);
+    await prefs.setString(_nameKey, name);
+    await prefs.setString(_roleKey, role);
+    await prefs.setString(_clientKey, client);
   }
 
-  static Future<Map<String, String?>> getSession() async {
+  Future<Map<String, String>?> getSession() async {
     final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_tokenKey);
+    if (token == null) return null;
     return {
-      'cookie': prefs.getString(_keyCookie),
-      'userName': prefs.getString(_keyUserName),
-      'role': prefs.getString(_keyRole),
-      'clientName': prefs.getString(_keyClientName),
+      'token': token,
+      'name': prefs.getString(_nameKey) ?? '',
+      'role': prefs.getString(_roleKey) ?? '',
+      'client': prefs.getString(_clientKey) ?? '',
     };
   }
 
-  static Future<bool> isLoggedIn() async {
+  Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keySession) ?? false;
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_nameKey);
+    await prefs.remove(_roleKey);
+    await prefs.remove(_clientKey);
   }
 
-  static Future<void> clearSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+  Future<bool> isLoggedIn() async {
+    final session = await getSession();
+    return session != null;
   }
 }

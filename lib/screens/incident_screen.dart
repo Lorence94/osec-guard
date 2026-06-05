@@ -1,6 +1,9 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
+import 'ai_report_screen.dart';
 
 class IncidentScreen extends StatefulWidget {
   final String officerName;
@@ -25,13 +28,25 @@ class _IncidentScreenState extends State<IncidentScreen> {
   String _level = 'Medium';
   bool _loading = false;
   String? _incidentRef;
+  String? _photoPath;
+  String? _photoUrl;
+  bool _uploadingPhoto = false;
 
   final List<Map<String, dynamic>> _levels = [
-    {'label': 'High', 'color': const Color(0xFFDC2626), 'bg': const Color(0xFF1A0808), 'border': const Color(0xFF4A1A1A)},
+    {'label': 'High',   'color': const Color(0xFFDC2626), 'bg': const Color(0xFF1A0808), 'border': const Color(0xFF4A1A1A)},
     {'label': 'Medium', 'color': const Color(0xFFF59E0B), 'bg': const Color(0xFF1A1200), 'border': const Color(0xFF4A3A00)},
-    {'label': 'Low', 'color': const Color(0xFF22C55E), 'bg': const Color(0xFF0A1A0A), 'border': const Color(0xFF1A4A1A)},
-    {'label': 'Info', 'color': const Color(0xFF4F8EF7), 'bg': const Color(0xFF0A0F1A), 'border': const Color(0xFF1A2A4A)},
+    {'label': 'Low',    'color': const Color(0xFF22C55E), 'bg': const Color(0xFF0A1A0A), 'border': const Color(0xFF1A4A1A)},
+    {'label': 'Info',   'color': const Color(0xFF4F8EF7), 'bg': const Color(0xFF0A0F1A), 'border': const Color(0xFF1A2A4A)},
   ];
+
+  Future<void> _pickPhoto() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1280);
+    if (picked == null) return;
+    setState(() { _photoPath = picked.path; _uploadingPhoto = true; });
+    final url = await ApiService().uploadPhoto(picked.path);
+    setState(() { _photoUrl = url; _uploadingPhoto = false; });
+  }
 
   Future<void> _submit() async {
     if (_titleCtrl.text.trim().isEmpty || _locationCtrl.text.trim().isEmpty) {
@@ -41,20 +56,35 @@ class _IncidentScreenState extends State<IncidentScreen> {
       return;
     }
     setState(() => _loading = true);
-    final result = await ApiService.submitIncident(
-      title: _titleCtrl.text.trim(),
-      location: _locationCtrl.text.trim(),
-      level: _level,
-      officer: widget.officerName,
-      notes: _notesCtrl.text,
+    final result = await ApiService().submitIncident(
+      _titleCtrl.text.trim(),
+      _locationCtrl.text.trim(),
+      _level,
+      _notesCtrl.text,
+      photoUrl: _photoUrl,
     );
     setState(() => _loading = false);
-    if (result['success'] == true) {
-      setState(() => _incidentRef = result['ref'] as String? ?? '');
+    if (result != null) {
+      final ref = result['ref'] as String? ?? '';
+      setState(() => _incidentRef = ref);
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AiReportScreen(
+            title: _titleCtrl.text.trim(),
+            location: _locationCtrl.text.trim(),
+            level: _level,
+            officer: widget.officerName,
+            notes: _notesCtrl.text,
+            ref: ref,
+          ),
+        ),
+      );
     } else {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: const Color(0xFF1A0808), content: Text(result['error'] as String? ?? 'Failed', style: GoogleFonts.dmSans(color: _red))),
+        SnackBar(backgroundColor: const Color(0xFF1A0808), content: Text('Submit failed', style: GoogleFonts.dmSans(color: _red))),
       );
     }
   }
@@ -109,8 +139,7 @@ class _IncidentScreenState extends State<IncidentScreen> {
             ),
             const SizedBox(height: 28),
             SizedBox(
-              width: double.infinity,
-              height: 48,
+              width: double.infinity, height: 48,
               child: ElevatedButton(
                 onPressed: () => Navigator.pop(context),
                 style: ElevatedButton.styleFrom(backgroundColor: _panel, side: const BorderSide(color: _border), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
@@ -140,12 +169,8 @@ class _IncidentScreenState extends State<IncidentScreen> {
           _label('PRIORITY LEVEL'),
           const SizedBox(height: 10),
           GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 3.2,
+            crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 3.2,
             children: _levels.map((l) {
               final selected = _level == l['label'];
               return GestureDetector(
@@ -157,14 +182,8 @@ class _IncidentScreenState extends State<IncidentScreen> {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: selected ? (l['border'] as Color) : _border, width: selected ? 1.5 : 1),
                   ),
-                  child: Text(
-                    l['label'] as String,
-                    style: GoogleFonts.dmSans(
-                      color: selected ? (l['color'] as Color) : _muted,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
-                      fontSize: 14,
-                    ),
-                  ),
+                  child: Text(l['label'] as String,
+                      style: GoogleFonts.dmSans(color: selected ? (l['color'] as Color) : _muted, fontWeight: selected ? FontWeight.w700 : FontWeight.normal, fontSize: 14)),
                 ),
               );
             }).toList(),
@@ -173,12 +192,8 @@ class _IncidentScreenState extends State<IncidentScreen> {
           _label('ASSIGNED OFFICER'),
           const SizedBox(height: 8),
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0A0A14), borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: _border),
-            ),
+            width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(color: const Color(0xFF0A0A14), borderRadius: BorderRadius.circular(8), border: Border.all(color: _border)),
             child: Text(widget.officerName, style: GoogleFonts.dmSans(color: _muted, fontSize: 14)),
           ),
           const SizedBox(height: 16),
@@ -194,6 +209,52 @@ class _IncidentScreenState extends State<IncidentScreen> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: _border)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: _border)),
               focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: _red)),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _label('PHOTO EVIDENCE'),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: _uploadingPhoto ? null : _pickPhoto,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0A0A14),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: _photoPath != null ? const Color(0xFF2A2A5A) : _border),
+              ),
+              child: _photoPath != null
+                  ? Column(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image.file(File(_photoPath!), height: 140, width: double.infinity, fit: BoxFit.cover),
+                        ),
+                        const SizedBox(height: 8),
+                        if (_uploadingPhoto)
+                          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFA78BFA)))
+                        else
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(_photoUrl != null ? Icons.check_circle : Icons.error_outline,
+                                  color: _photoUrl != null ? _green : _red, size: 14),
+                              const SizedBox(width: 6),
+                              Text(_photoUrl != null ? 'Photo uploaded' : 'Upload failed — tap to retry',
+                                  style: GoogleFonts.dmSans(color: _photoUrl != null ? _green : _red, fontSize: 12)),
+                            ],
+                          ),
+                      ],
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.camera_alt_outlined, color: Color(0xFF5A5A7A), size: 20),
+                        const SizedBox(width: 10),
+                        Text('Add photo evidence (optional)', style: GoogleFonts.dmSans(color: _muted, fontSize: 13)),
+                      ],
+                    ),
             ),
           ),
           const SizedBox(height: 24),

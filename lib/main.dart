@@ -49,7 +49,7 @@ class _SplashRouterState extends State<_SplashRouter> {
   Future<void> _route() async {
     await Future.delayed(const Duration(milliseconds: 400));
     if (!mounted) return;
-    final loggedIn = await AuthService.isLoggedIn();
+    final loggedIn = await AuthService().isLoggedIn();
     if (!mounted) return;
     Navigator.pushReplacement(
       context,

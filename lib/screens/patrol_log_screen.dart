@@ -33,7 +33,7 @@ class _PatrolLogScreenState extends State<PatrolLogScreen> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final logs = await ApiService.getPatrolLog();
+      final logs = await ApiService().getPatrolLog();
       setState(() { _logs = logs; _loading = false; });
     } catch (e) {
       setState(() { _error = 'Failed to load patrol log'; _loading = false; });

@@ -52,14 +52,9 @@ class _CheckpointScreenState extends State<CheckpointScreen> {
       return;
     }
     setState(() => _loading = true);
-    final result = await ApiService.submitCheckpoint(
-      officer: widget.officerName,
-      checkpoint: _selected!,
-      status: status,
-      notes: _notesCtrl.text,
-    );
+    final result = await ApiService().submitCheckpoint(_selected!, status, _notesCtrl.text);
     setState(() => _loading = false);
-    if (result['success'] == true) {
+    if (result) {
       setState(() {
         _submitted = true;
         _submittedTime = DateFormat('HH:mm:ss').format(DateTime.now());
@@ -70,7 +65,7 @@ class _CheckpointScreenState extends State<CheckpointScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: const Color(0xFF1A0808),
-          content: Text(result['error'] as String? ?? 'Submit failed', style: GoogleFonts.dmSans(color: _red)),
+          content: Text('Submit failed', style: GoogleFonts.dmSans(color: _red)),
         ),
       );
     }
